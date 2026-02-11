@@ -1,5 +1,5 @@
 import numpy as np
-from scipy.optimize import root_scalar, minimize
+from scipy.optimize import root_scalar, minimize, fsolve
 
 class model:
 
@@ -45,7 +45,7 @@ class model:
 
 	def get_tau_star(self): 
 		omega_star = np.sqrt((self.nu_bar-self.mu_bar)**2 - self.kappa**2)
-		return np.angle(kappa-1j*omega_star)/omega_star
+		return np.angle(self.kappa-1j*omega_star)/omega_star
 
 
 	def solve_for_omega(self, epsilon):
@@ -89,3 +89,43 @@ class model:
 		return self.mu_bar**2 + self.nu_bar**2 - 2*self.mu_bar*self.nu_bar*np.cos(omega*self.epsilon)
 
 
+class jv_model_analysis(model): 
+
+	def __init__(self, mu, nu, kappa, n, tau, gamma, k_c):
+		self.mu = mu 
+		self.nu = nu 
+		self.kappa = kappa 
+		self.n = n 
+		self.tau = tau 
+		self.gamma = gamma 
+		self.k_c = k_c 
+
+	def f(self, variables): 
+		phi, c = variables
+		pos_feedback = self.mu*self.hill_function(phi)
+		neg_feedback = self.nu*(1-self.hill_function(c))
+
+		rhs_phi = pos_feedback + neg_feedback - self.kappa*phi
+		rhs_c = self.gamma*self.hill_function(phi) - self.k_c*c
+
+		return np.array([rhs_phi, rhs_c])
+	
+	def find_phi_bar(self, initial_guess=[1, 1]): 
+		solution = fsolve(self.f, initial_guess)
+		phi_bar, c_bar = solution 
+		print(phi_bar, c_bar) 
+
+		self.phi_bar = phi_bar 
+		self.c_bar = c_bar 
+		h_prime_phi = self.hill_prime(phi_bar)
+		h_prime_c = self.hill_prime(c_bar)
+		self.mu_bar = h_prime_phi*self.mu 
+		self.nu_bar = h_prime_c*self.nu 
+		self.gamma_bar = h_prime_phi*self.gamma
+		return phi_bar, c_bar
+	
+	def solve_for_eigenvalues_without_delay(self): 
+		J = np.array([[self.mu_bar - self.kappa, self.nu_bar],
+					   [self.gamma_bar, -self.k_c]])
+		eigenvalues = np.linalg.eigvals(J)
+		return eigenvalues
