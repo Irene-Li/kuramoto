@@ -1,10 +1,8 @@
-
-*.mp4
-.ipynb_checkpoints*
-data/.DS_Store
-*.pyc
-*.pdf
-*.npy
 .DS_Store
-Figures/.DS_Store
+.ipynb_checkpoints*
+__pycache__/
+*.pyc
+*.mp4
+*.npy
+*.pdf
 Sims/
