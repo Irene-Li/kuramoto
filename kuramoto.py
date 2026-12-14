@@ -121,8 +121,68 @@ class KuramotoVF(Kuramoto):
         rhs += np.sqrt(dt)*self.noise*np.random.normal(size=(self.L))
         return rhs 
 
-        
-class KuramotoNetwork(Kuramoto): 
+
+
+class KuramotoVFQ(KuramotoVF):
+    """KuramotoVF with quenched Gaussian disorder in bond coupling strengths.
+
+    Each bond (i, i+1) is assigned an independent coupling strength drawn from
+    N(epsilon, epsilon_std) at initialisation and held fixed thereafter.
+    epsilon_bonds[i] is the coupling for the bond between site i and site i+1.
+    """
+
+    def __init__(self, epsilon, epsilon_std, gamma, sigma, mean_omega, noise=0.01, BC="PBC", grad=None):
+        super().__init__(epsilon, gamma, sigma, mean_omega, noise, BC, grad)
+        self.epsilon_std = epsilon_std
+
+    def initialise(self, L, T, n_frames, init=None, seed=None):
+        super().initialise(L, T, n_frames, init=init, seed=seed)
+        if seed is None:
+            self.epsilon_bonds = self.epsilon_std * np.random.normal(size=(L,)) + self.epsilon
+        else:
+            # Use seed+1 to avoid correlation with the omegas drawn in super().initialise
+            rs = RandomState(MT19937(SeedSequence(seed + 1)))
+            self.epsilon_bonds = self.epsilon_std * rs.normal(size=(L,)) + self.epsilon
+
+    def _rhs(self, theta, dt):
+        d_theta_1 = np.roll(theta, 1) - theta
+        d_theta_2 = np.roll(theta, -1) - theta
+        epsilon_left  = np.roll(self.epsilon_bonds, 1)   # coupling of bond to left neighbour
+        epsilon_right = self.epsilon_bonds                 # coupling of bond to right neighbour
+        rhs = epsilon_left * self._coupling(d_theta_1) + epsilon_right * self._coupling(d_theta_2) + self.omegas
+        rhs = self._apply_bc(rhs, theta)
+        rhs *= dt
+        rhs += np.sqrt(dt) * self.noise * np.random.normal(size=(self.L))
+        return rhs
+
+    def _apply_bc(self, rhs, theta):
+        if self.BC == "fixed":
+            rhs[0] = 0
+            rhs[-1] = 0
+        if self.BC == "grad":
+            # Ghost bonds at the boundaries use the mean epsilon
+            rhs[0]  = self.omegas[0]  + self.epsilon * self._coupling(-self.grad[0]) \
+                                       + self.epsilon_bonds[0] * self._coupling(theta[1] - theta[0])
+            rhs[-1] = self.omegas[-1] + self.epsilon_bonds[-2] * self._coupling(theta[-2] - theta[-1]) \
+                                       + self.epsilon * self._coupling(self.grad[1])
+        return rhs
+
+
+class KuramotoVFA(KuramotoVFQ):
+    """KuramotoVFQ with fully annealed bond disorder.
+
+    Bond couplings are independently re-drawn from N(epsilon, epsilon_std)
+    at every Euler integration step, giving zero temporal correlation.
+    The quenched limit is recovered by setting epsilon_std=0.
+    """
+
+    def _rhs(self, theta, dt):
+        # Re-draw bond couplings at every step (annealed disorder)
+        self.epsilon_bonds = self.epsilon_std * np.random.normal(size=(self.L,)) + self.epsilon
+        return super()._rhs(theta, dt)
+
+
+class KuramotoNetwork(Kuramoto):
 
     def initialise(self, L, T, n_frames, network_matrix, seed=None): 
         super().initialise(L, T, n_frames, seed=None)
