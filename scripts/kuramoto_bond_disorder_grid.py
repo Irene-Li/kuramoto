@@ -1,6 +1,10 @@
 """Kymograph grid for the bond-strength revision.
 
-Columns: increasing quenched variation in bond (coupling) strength, epsilon_std.
+Columns: increasing variation in bond (coupling) strength, epsilon_std.
+         --bonds quenched   bond strengths drawn once and frozen (KuramotoVFQ)
+         --bonds white      bond strengths re-drawn independently at every time
+                            step from the same distribution as the quenched case,
+                            max(0, N(epsilon, epsilon_std)) (KuramotoVFA)
 Rows:    type of noise in the intrinsic frequencies
          - none
          - quenched only   (sigma > 0, noise = 0)
@@ -8,8 +12,10 @@ Rows:    type of noise in the intrinsic frequencies
          - both            (the MAP parameters of the stochastic SK model)
 
 Every panel is the same loop: the same seed fixes the spatial pattern of the
-frequencies and of the bond strengths, and the same seed is used for the
-temporal noise, so panels differ only in the parameters.
+frequencies and of the quenched bond strengths, and the same seed is used for
+the temporal noise, so panels differ only in the parameters. The re-drawn bond
+noise has its own random stream, so the epsilon_std = 0 column is identical
+for both bond types.
 
 The total frequency variability is kept fixed at sqrt(sigma^2 + noise^2) = 0.45
 in all rows that have noise, so the rows compare *where* the noise sits, not
@@ -20,8 +26,8 @@ Besides the final 100-day window, the 100-day windows ending at each time in
 pattern has stopped changing.
 
 Run (from any folder):
-      python scripts/kuramoto_bond_disorder_grid.py [--T 1e4]          (simulate + plot)
-      python scripts/kuramoto_bond_disorder_grid.py [--T 1e4] --plot   (plot from saved data)
+      python scripts/kuramoto_bond_disorder_grid.py [--T 1e4] [--bonds white]
+      add --plot to re-plot from saved data without simulating
 """
 import os
 import sys
@@ -35,7 +41,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'src'))
 os.chdir(ROOT)
 
-from kuramoto import KuramotoVFQ
+from kuramoto import KuramotoVFQ, KuramotoVFA
 
 # ---------------------------------------------------------------- parameters
 epsilon = 1
@@ -54,7 +60,12 @@ noise_types = [
 epsilon_stds = [0.0, 0.1, 0.3, 0.5]
 
 L = 200
-T = float(sys.argv[sys.argv.index('--T') + 1]) if '--T' in sys.argv else 1e3
+def arg(name, default):
+    return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else default
+
+T = float(arg('--T', 1e3))
+bonds = arg('--bonds', 'quenched')   # 'quenched' or 'white'
+assert bonds in ('quenched', 'white'), bonds
 frames_per_day = 4
 n_frames = int(T * frames_per_day)
 dt = 1e-2
@@ -67,7 +78,7 @@ omega_extra = 2 * np.pi / 8.6 # rad/day, added back for display
 n_days = 100                  # length of each saved window
 checkpoints = [t for t in (1e3, 5e3) if t < T] + [T]  # end times of saved windows
 
-tag = f'T={int(T)}'
+tag = f'{bonds}_T={int(T)}'
 data_file = f'Sims/bond_disorder_grid_{tag}.npz'
 fig_file = f'Figures/kuramoto_bond_disorder_grid_{tag}'
 
@@ -75,10 +86,11 @@ fig_file = f'Figures/kuramoto_bond_disorder_grid_{tag}'
 # ---------------------------------------------------------------- simulation
 def run_panel(args):
     sigma, noise, estd = args
-    model = KuramotoVFQ(epsilon, epsilon_std=estd, gamma=eta, sigma=sigma,
-                        mean_omega=mean_omega, noise=noise, BC='grad', grad=grads)
+    Model = KuramotoVFQ if bonds == 'quenched' else KuramotoVFA
+    model = Model(epsilon, epsilon_std=estd, gamma=eta, sigma=sigma,
+                  mean_omega=mean_omega, noise=noise, BC='grad', grad=grads)
     model.initialise(L, T, n_frames, init=np.zeros(L), seed=seed)
-    model.epsilon_bonds[model.epsilon_bonds < 0] = 0  # no negative couplings
+    model.epsilon_bonds[model.epsilon_bonds < 0] = 0  # no negative quenched couplings (KuramotoVFA clips its own at every step)
     np.random.seed(seed)  # same temporal-noise realisation in every panel
     model.evolve(dt=dt)
     N = n_days * frames_per_day
@@ -143,8 +155,13 @@ def plot(kymos):
             if i == n_rows - 1:
                 ax.set_xlabel(r'$x$ / mm')
             if j == 0:
-                label = r'$\sigma={:.2f},\ \xi={:.2f}$'.format(sigma, noise)
+                label = r'$\sigma={:.2f},\ \sigma_d={:.2f}$'.format(sigma, noise)
                 ax.set_ylabel(f'{name}\n{label}\n' + r'$t$ / days')
+
+    if bonds == 'quenched':
+        fig.suptitle('Quenched bond strengths')
+    else:
+        fig.suptitle('Spatio-temporal bond strengths (re-drawn every time step)')
 
     cbar = fig.colorbar(im, ax=axes, fraction=0.02, pad=0.01)
     cbar.set_ticks([0, 2 * np.pi])

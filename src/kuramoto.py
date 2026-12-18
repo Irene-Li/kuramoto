@@ -169,16 +169,29 @@ class KuramotoVFQ(KuramotoVF):
 
 
 class KuramotoVFA(KuramotoVFQ):
-    """KuramotoVFQ with fully annealed bond disorder.
+    """KuramotoVFQ with annealed bond disorder: couplings re-drawn every step.
 
-    Bond couplings are independently re-drawn from N(epsilon, epsilon_std)
-    at every Euler integration step, giving zero temporal correlation.
-    The quenched limit is recovered by setting epsilon_std=0.
+    At every Euler integration step, each bond coupling is re-drawn
+    independently as max(0, epsilon + epsilon_std * N(0, 1)), so the variation
+    within one step is the same as in the quenched case (KuramotoVFQ with the
+    negative couplings set to 0), but uncorrelated from one step to the next.
+    The correlation time of the bond disorder is therefore the time step dt.
+    epsilon_std = 0 recovers uniform coupling.
+
+    The bond noise has its own random stream (seed + 2), so for the same global
+    seed the temporal frequency noise is the same as in KuramotoVFQ.
     """
 
+    def initialise(self, L, T, n_frames, init=None, seed=None):
+        super().initialise(L, T, n_frames, init=init, seed=seed)
+        if seed is None:
+            self._bond_rs = RandomState()
+        else:
+            self._bond_rs = RandomState(MT19937(SeedSequence(seed + 2)))
+
     def _rhs(self, theta, dt):
-        # Re-draw bond couplings at every step (annealed disorder)
-        self.epsilon_bonds = self.epsilon_std * np.random.normal(size=(self.L,)) + self.epsilon
+        # Re-draw bond couplings at every step; negative couplings are set to 0
+        self.epsilon_bonds = np.maximum(0, self.epsilon + self.epsilon_std * self._bond_rs.normal(size=(self.L,)))
         return super()._rhs(theta, dt)
 
 
