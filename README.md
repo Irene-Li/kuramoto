@@ -22,7 +22,7 @@ Sims/                saved simulation output (not tracked by git)
 archive/             earlier parameter sweeps and scripts, kept for reference (not used in the ST)
 ```
 
-Every notebook starts with a setup cell that moves to the repository root and puts `src/` on the import path, so notebooks can be opened from any folder and read and write `Data/`, `Figures/` and `Sims/` as before. `Sims/` is not tracked by git: create it (`mkdir Sims`) before running cells or scripts that save simulations there. The kymograph cells of `notebooks/sk_model/kuramotoVF_sims.ipynb` run without it.
+Every notebook starts with a setup cell that moves to the repository root and puts `src/` on the import path, so notebooks can be opened from any folder and read and write `Data/`, `Figures/` and `Sims/` as before. `Sims/` is not tracked by git: the setup cell creates it if it is not there.
 
 ## Notebooks used to plot figures and perform analysis in the ST
 1. `notebooks/sk_model/Kuramoto1D_sims.ipynb`: simulations of 1D SK model with various parameters, including the inferred MAP parameters.
