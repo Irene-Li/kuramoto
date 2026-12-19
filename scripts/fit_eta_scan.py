@@ -37,11 +37,7 @@ extra = float(arg('--extra', 0.525))
 eta_fit = float(arg('--eta_fit', -0.44))             # the eta at which (sigma, extra) were fitted
 etas = [float(e) for e in arg('--etas', '-1.4,-1.2,-1,-0.9,-0.8,-0.7,-0.6,-0.5,-0.44,-0.3,-0.22,-0.15,-0.08,0,'
                                         '0.15,0.3,0.44').split(',')]
-# fit_disorder_models reads its own options from argv: hide ours while it is imported, then put
-# them back, because the worker processes read this script's options from argv again
-argv, sys.argv = sys.argv, sys.argv[:1]
-import fit_disorder_models as fdm                                    # noqa: E402
-sys.argv = argv
+import fit_disorder_models as fdm     # noqa: E402  (also moves to the repository root)
 
 titles = {'freq_noise': r'quenched $\omega$ + spatio-temporal $\omega$ noise',
           'bond_quenched': r'quenched $\omega$ + quenched bonds'}

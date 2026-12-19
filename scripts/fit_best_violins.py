@@ -44,11 +44,7 @@ n_show = int(arg('--show', 10))
 fits = [(m, round(float(s), 4), round(float(e), 4)) for m, s, e in
         (f.split(':') for f in arg('--fits', 'sigma:0.11:0,bond_redraw:0.11:1,bond_quenched:0.11:0.7,'
                                              'freq_noise:0.11:0.525').split(','))]
-# fit_disorder_models reads its own options from argv: hide ours while it is imported, then put
-# them back, because the worker processes read this script's options from argv again
-argv, sys.argv = sys.argv, sys.argv[:1]
-import fit_disorder_models as fdm                                    # noqa: E402
-sys.argv = argv
+import fit_disorder_models as fdm     # noqa: E402  (also moves to the repository root)
 
 labels = {'sigma': 'quenched $\\omega$\nonly',
           'bond_redraw': 'quenched $\\omega$ +\nre-drawn bonds',

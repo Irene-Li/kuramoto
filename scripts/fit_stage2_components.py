@@ -20,7 +20,7 @@ neighbours on that finer grid are added until the minimum is not on its edge
 Run (from any folder):
       python scripts/fit_stage2_components.py [--T 5e3] [--n 50] [--g 1.3] [--eta -0.44] [--refine]
           [--models freq_noise,bond_quenched] [--fill 1.5]
-      add --plot to refit and plot from saved data without simulating
+      add --table to print the table from saved data without simulating
 """
 import os
 import sys
@@ -40,11 +40,10 @@ T = float(arg('--T', 5e3))
 n_real = int(arg('--n', 50))
 grad = float(arg('--g', 1.3))
 eta = float(arg('--eta', -0.44))
-plot_only = '--plot' in sys.argv
+table_only = '--table' in sys.argv     # print the table from saved data, simulate nothing
 refine = '--refine' in sys.argv
 fill = float(arg('--fill', 1.0))       # with --refine: also complete the neighbours of points this close to the best
 only_models = arg('--models', None)      # e.g. --models freq_noise,bond_quenched
-sys.argv = sys.argv[:1]               # fit_disorder_models reads its own options from argv
 import fit_disorder_models as fdm     # noqa: E402  (also moves to the repository root)
 
 sigmas = [0.03, 0.05, 0.08, 0.11, 0.14, 0.18, 0.23, 0.3]      # candidate values
@@ -57,11 +56,8 @@ models = {      # label, candidate values of the extra parameter, first window (
 }
 if only_models:
     models = {m: models[m] for m in only_models.split(',')}
-titles = {'sigma': r'quenched $\omega$ only', 'freq_noise': r'+ spatio-temporal $\omega$ noise',
-          'bond_quenched': r'+ quenched bonds', 'bond_redraw': r'+ bonds re-drawn every $dt$'}
 tag = f'g={grad:g}_eta={eta:g}_T={int(T)}_n={n_real}'
 data_file = f'Sims/fit_stage2_{tag}.npz'
-fig_file = f'Figures/fit_stage2_{tag}'
 
 
 def run(args):
@@ -103,8 +99,8 @@ def run_all(data_S, data_err):
 
     with ProcessPoolExecutor(max_workers=os.cpu_count()) as pool:
         def simulate(todo, what):
-            if todo and plot_only:
-                raise SystemExit('missing grid points: run without --plot')
+            if todo and table_only:
+                raise SystemExit('missing grid points: run without --table')
             print(f'{what}: {len(todo)} points to simulate', flush=True)
             for j, p in zip(todo, pool.map(run, [(j, T, n_real, eta, grad) for j in todo])):
                 saved[j] = p
@@ -163,7 +159,6 @@ def run_all(data_S, data_err):
 
 
 if __name__ == '__main__':
-    import matplotlib.pyplot as plt
     data_S, data_err = fdm.data_structure()
     js, profiles = run_all(data_S, data_err)
     with np.errstate(all='ignore'):
@@ -188,40 +183,3 @@ if __name__ == '__main__':
         print(f'{m:>14s} {js[b][1]:6.2f} {js[b][2]:6.2f} {err[b]:8.1f} {err_half[b]:8.1f}   '
               + '  '.join(f'{x:.2f}' for x in ratio[[0, 4, 9, 14, 19]])
               + (f'   [minimum on the edge of the scan in: {", ".join(edge)}]' if edge else ''))
-
-    plt.rc('font', size=12, family='serif')
-    plt.rc('mathtext', fontset='cm')
-    dx = 0.66
-    colors = dict(zip(models, plt.cm.tab10.colors))
-    fig = plt.figure(figsize=(16, 9.5), constrained_layout=True)
-    gs = fig.add_gridspec(2, 6)
-    ax = fig.add_subplot(gs[0, :3])
-    ax2 = fig.add_subplot(gs[0, 3:])
-    ax.fill_between(r * dx, data_S * np.exp(-data_err), data_S * np.exp(data_err), color='0.8')
-    ax.plot(r * dx, data_S, 'k', lw=2, label='data')
-    ax2.fill_between(r * dx, np.exp(-2 * data_err), np.exp(2 * data_err), color='0.85',
-                     label=r'data $\pm 2$ s.e.')
-    ax2.axhline(1, color='k', lw=1)
-    for m, b in best.items():
-        lab = f'{titles[m]}: $\\sigma$={js[b][1]:g}' + ('' if m == 'sigma' else f', {models[m][0]}={js[b][2]:g}')
-        ax.plot(r * dx, struct[b, -1].mean(0), color=colors[m], label=lab)
-        ax2.plot(r * dx, struct[b, -1].mean(0) / data_S, color=colors[m], label=f'error {err[b]:.0f}')
-    ax.set(xscale='log', yscale='log', xlabel=r'$r$ / mm',
-           ylabel=r'$S(r)=\langle[\theta(x+r)-\theta(x)]^2\rangle$',
-           title=rf'best fit of each model ($g$={grad:g}, $\eta$={eta:g} fixed)')
-    ax.legend(fontsize=9)
-    ax2.set(xscale='log', yscale='log', xlabel=r'$r$ / mm', ylabel='model / data', title='ratio to the data')
-    ax2.legend(fontsize=9)
-
-    for i, m in enumerate([m for m in models if m != 'sigma']):
-        ax = fig.add_subplot(gs[1, 2 * i:2 * i + 2])
-        idx = np.where(names == m)[0]
-        x, y = np.array([js[i][2] for i in idx]), np.array([js[i][1] for i in idx])
-        im = ax.scatter(x, y, c=np.log10(err[idx]), cmap='inferno_r', s=260, marker='s')
-        ax.plot(js[best[m]][2], js[best[m]][1], 'c*', ms=13)
-        ax.margins(0.12)
-        ax.set(xlabel=models[m][0], ylabel=r'$\sigma$', title=titles[m])
-        fig.colorbar(im, ax=ax, label=r'$\log_{10}$ error of $\log S(r)$', shrink=0.8)
-    fig.savefig(fig_file + '.png', dpi=150)
-    fig.savefig(fig_file + '.pdf')
-    print('saved', fig_file + '.{png,pdf}')

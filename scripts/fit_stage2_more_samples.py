@@ -21,17 +21,16 @@ the scan: the result is what the scan would have given).
 The new profiles are kept in Sims/fit_stage2_more_<tag>.npz (and ..._base_... for
 the scan-like realisations of the added points) and reused.
 
---grid also draws every point of the scan (Figures/fit_stage2_grid_<tag>.png): the error on
-all realisations where a point has the further ones, on the scan's otherwise.
-The same values are drawn as contours on evenly spaced axes (Figures/fit_stage2_contour_<tag>.png),
-interpolated linearly in log error between the simulated points, one figure per model. The star marks
+The error of every point (on all realisations where a point has the further ones, on the scan's
+otherwise) is drawn as contours (Figures/fit_stage2_contour_<model>_<tag>.{png,pdf}), interpolated
+linearly in log error between the simulated points, one figure per model. The star marks
 the lowest point, or the point given with --adopt.
 
 The scores are kept in Sims/fit_stage2_scores_<tag>.npz and reused.
 
 Run (from any folder):
       python scripts/fit_stage2_more_samples.py [--eta -0.44] [--g 1.3] [--T 5e3] [--n 50]
-             [--more 50] [--within 3] [--step_d 0.0125] [--step_e 0.025] [--step_s 0.005] [--all] [--grid]
+             [--more 50] [--within 3] [--step_d 0.0125] [--step_e 0.025] [--step_s 0.005] [--all]
              [--adopt freq_noise:0.11:0.525,bond_quenched:0.11:0.7]
 """
 import os
@@ -55,20 +54,13 @@ eta = float(arg('--eta', -0.44))
 n_more = int(arg('--more', 50))
 within = float(arg('--within', 3))
 steps = {'freq_noise': float(arg('--step_d', 0)), 'bond_quenched': float(arg('--step_e', 0))}
-whole_grid = '--grid' in sys.argv
 every = '--all' in sys.argv
 step_s = float(arg('--step_s', 0))
 adopt = {m: (m, round(float(a), 4), round(float(b), 4)) for m, a, b in
          (f.split(':') for f in arg('--adopt', '').split(',') if f)}
-# fit_disorder_models reads its own options from argv: hide ours while it is imported, then put
-# them back, because the worker processes read this script's options from argv again
-argv, sys.argv = sys.argv, sys.argv[:1]
-import fit_disorder_models as fdm                                    # noqa: E402
-sys.argv = argv
+import fit_disorder_models as fdm     # noqa: E402  (also moves to the repository root)
 
 model_names = ['sigma', 'freq_noise', 'bond_quenched']
-titles = {'sigma': r'quenched $\omega$ only', 'freq_noise': r'+ spatio-temporal $\omega$ noise',
-          'bond_quenched': r'+ quenched bonds'}
 extra_label = {'freq_noise': r'$\sigma_d$', 'bond_quenched': r'$\sigma_\epsilon$'}
 tag = f'g={grad:g}_eta={eta:g}_T={int(T)}_n={n_real}'
 scan_file = f'Sims/fit_stage2_{tag}.npz'
@@ -197,103 +189,34 @@ if __name__ == '__main__':
     plt.rc('font', size=12, family='serif')
     plt.rc('mathtext', fontset='cm')
     two = [m for m in model_names if m in extra_label]
-    n_col = max(len({j[2] for j in chosen if j[0] == m}) for m in two)
-    fig, axes = plt.subplots(2, len(two), figsize=(max(6.2, 1.05 * n_col + 2) * len(two), 9.5),
-                             constrained_layout=True, squeeze=False)
-    for (ax_line, ax), m in zip(axes.T, two):
-        js = [j for j in chosen if j[0] == m]
-        sgs, exs = sorted({j[1] for j in js}), sorted({j[2] for j in js})
-        b = min(js, key=lambda j: res[j][2])
-        rows = [s for s in sgs if sum(j[1] == s for j in js) > 3] or sgs
-        for s, c in zip(rows, plt.cm.viridis(np.linspace(0.05, 0.85, len(rows)))):
-            pts = sorted([j for j in js if j[1] == s], key=lambda j: j[2])
-            ax_line.errorbar([j[2] for j in pts], [res[j][2] for j in pts], yerr=[res[j][4] for j in pts],
-                             marker='o', ms=5, lw=1.5, capsize=2, color=c, label=rf'$\sigma$ = {s:g}')
-        ax_line.plot(b[2], res[b][2], marker='*', color='c', ms=16, mec='k', mew=0.6, zorder=5)
-        ax_line.set(yscale='log', xlabel=extra_label[m], ylabel=r'error on $S(r)$', title=titles[m])
-        ax_line.legend(fontsize=10, frameon=False)
-        grid = np.full((len(sgs), len(exs)), np.nan)
-        for j in js:
-            grid[sgs.index(j[1]), exs.index(j[2])] = res[j][2]
-        im = ax.imshow(np.log10(grid), origin='lower', cmap='inferno_r', aspect='auto')
-        lo, hi = np.nanmin(np.log10(grid)), np.nanmax(np.log10(grid))
-        for j in js:
-            dark = (np.log10(res[j][2]) - lo) > 0.55 * (hi - lo)
-            ax.text(exs.index(j[2]), sgs.index(j[1]), f'{res[j][2]:.0f}\n({res[j][0]:.0f}, {res[j][1]:.0f})',
-                    ha='center', va='center', fontsize=8, color='white' if dark else 'black')
-        ax.plot(exs.index(b[2]), sgs.index(b[1]) + 0.36, marker='*', color='c', ms=13, mec='k', mew=0.6)
-        ax.set(xticks=range(len(exs)), yticks=range(len(sgs)), yticklabels=[f'{s:g}' for s in sgs],
-               xlabel=extra_label[m], ylabel=r'$\sigma$')
-        ax.set_xticklabels([f'{e:g}' for e in exs], rotation=45 if len(exs) > 6 else 0)
-        fig.colorbar(im, ax=ax, shrink=0.8, label=r'$\log_{10}$ error on $S(r)$')
-    fig.suptitle(rf'error on $S(r)$ on {n_real + n_more} realisations (scan {n_real}, new {n_more}) '
-                 rf'around each minimum: $\eta$ = {eta:g}, $g$ = {grad:g}' + '\n'
-                 r'top: all realisations, $\pm$ bootstrap s.d.; bottom: all (scan, new)', fontsize=13)
-    fig_file = f'Figures/fit_stage2_more_{tag}+{n_more}' + ('_fine' if fine else '')
-    fig.savefig(fig_file + '.png', dpi=150)
-    print('saved', fig_file + '.png')
-
-    if whole_grid:                              # every point of the scan, and the added ones
-        from matplotlib.patches import Rectangle
-        n_col = max(len({j[2] for j in list(scan) + chosen if j[0] == m}) for m in two)
-        fig, axes = plt.subplots(1, len(two), figsize=(max(6.2, 0.95 * n_col + 2) * len(two), 5.6),
-                                 constrained_layout=True, squeeze=False)
-        for ax, m in zip(axes[0], two):
-            js = sorted({j for j in list(scan) + chosen if j[0] == m})
-            value = {j: res[j][2] if j in res else e_scan[j] for j in js}
-            sgs, exs = sorted({j[1] for j in js}), sorted({j[2] for j in js})
-            grid = np.full((len(sgs), len(exs)), np.nan)
-            for j in js:
-                grid[sgs.index(j[1]), exs.index(j[2])] = value[j]
-            im = ax.imshow(np.log10(grid), origin='lower', cmap='inferno_r', aspect='auto')
-            lo, hi = np.nanmin(np.log10(grid)), np.nanmax(np.log10(grid))
-            for j in js:
-                x, y = exs.index(j[2]), sgs.index(j[1])
-                dark = (np.log10(value[j]) - lo) > 0.55 * (hi - lo)
-                ax.text(x, y, f'{value[j]:.0f}', ha='center', va='center', fontsize=9,
-                        color='white' if dark else 'black')
-                if j in res:                    # scored on all realisations
-                    ax.add_patch(Rectangle((x - 0.5, y - 0.5), 1, 1, fill=False, ec='c', lw=1.2))
-            b = min(js, key=value.get)
-            ax.plot(exs.index(b[2]), sgs.index(b[1]) + 0.33, marker='*', color='c', ms=12, mec='k', mew=0.6)
-            ax.set(xticks=range(len(exs)), yticks=range(len(sgs)), yticklabels=[f'{v:g}' for v in sgs],
-                   xlabel=extra_label[m] + ' (uneven spacing)', ylabel=r'$\sigma$', title=titles[m])
-            ax.set_xticklabels([f'{e:g}' for e in exs], rotation=45 if len(exs) > 6 else 0)
-            fig.colorbar(im, ax=ax, shrink=0.8, label=r'$\log_{10}$ error on $S(r)$')
-        fig.suptitle(rf'error on $S(r)$ over the whole scan: $\eta$ = {eta:g}, $g$ = {grad:g}.  '
-                     rf'Outlined: {n_real + n_more} realisations; others: the {n_real} of the scan; blank: not simulated',
-                     fontsize=13)
-        fig.savefig(f'Figures/fit_stage2_grid_{tag}.png', dpi=150)
-        print('saved', f'Figures/fit_stage2_grid_{tag}.png')
-
-        from matplotlib.tri import Triangulation
-        nice = np.array([10, 15, 20, 30, 50, 70, 100, 150, 200, 300, 500, 700, 1000, 1500, 2000, 3000, 5000])
-        for m in two:                           # one figure per model
-            js = sorted({j for j in list(scan) + chosen if j[0] == m})
-            value = {j: res[j][2] if j in res else e_scan[j] for j in js}
-            x, y = np.array([j[2] for j in js]), np.array([j[1] for j in js])
-            z = np.log10([value[j] for j in js])
-            # triangles are found in coordinates scaled to the unit square, so that neither axis dominates
-            tri = Triangulation(x, y, Triangulation((x - x.min()) / np.ptp(x), (y - y.min()) / np.ptp(y)).triangles)
-            levels = nice[max(np.searchsorted(nice, 10 ** z.min(), 'right') - 1, 0):np.searchsorted(nice, 10 ** z.max()) + 1]
-            fig, ax = plt.subplots(figsize=(6.6, 4.8))
-            cf = ax.tricontourf(tri, z, levels=np.log10(levels), cmap='inferno_r')
-            cl = ax.tricontour(tri, z, levels=np.log10(levels), colors='k', linewidths=0.4, alpha=0.5)
-            ax.clabel(cl, fmt=lambda v: f'{10 ** v:.0f}', fontsize=8)
-            full = np.array([j in res for j in js])
-            if (~full).any():
-                ax.plot(x[~full], y[~full], 'o', ms=3, mfc='w', mec='0.3', mew=0.7, label=f'{n_real} realisations')
-            ax.plot(x[full], y[full], 'o', ms=2.2, color='0.2', label=f'{n_real + n_more} realisations')
-            b = adopt.get(m) or min(js, key=value.get)
-            ax.plot(b[2], b[1], marker='*', color='c', ms=15, mec='k', mew=0.6, ls='none',
-                    label=rf'best fit: $\sigma$ = {b[1]:g}, {extra_label[m]} = {b[2]:g}')
-            pad_x, pad_y = 0.02 * np.ptp(x), 0.02 * np.ptp(y)
-            ax.set(xlabel=extra_label[m], ylabel=r'$\sigma$', xlim=(x.min() - pad_x, x.max() + pad_x),
-                   ylim=(y.min() - pad_y, y.max() + pad_y))
-            ax.legend(fontsize=9, loc='lower left', framealpha=0.9)
-            cb = fig.colorbar(cf, ax=ax, label=r'error on $S(r)$')
-            cb.set_ticks(np.log10(levels), labels=[f'{v:g}' for v in levels])
-            fig_file = f'Figures/fit_stage2_contour_{m}_{tag}'
-            fig.savefig(fig_file + '.png', dpi=200, bbox_inches='tight')
-            fig.savefig(fig_file + '.pdf', bbox_inches='tight')
-            print('saved', fig_file + '.png')
+    from matplotlib.tri import Triangulation
+    nice = np.array([10, 15, 20, 30, 50, 70, 100, 150, 200, 300, 500, 700, 1000, 1500, 2000, 3000, 5000])
+    for m in two:                           # one figure per model
+        js = sorted({j for j in list(scan) + chosen if j[0] == m})
+        value = {j: res[j][2] if j in res else e_scan[j] for j in js}
+        x, y = np.array([j[2] for j in js]), np.array([j[1] for j in js])
+        z = np.log10([value[j] for j in js])
+        # triangles are found in coordinates scaled to the unit square, so that neither axis dominates
+        tri = Triangulation(x, y, Triangulation((x - x.min()) / np.ptp(x), (y - y.min()) / np.ptp(y)).triangles)
+        levels = nice[max(np.searchsorted(nice, 10 ** z.min(), 'right') - 1, 0):np.searchsorted(nice, 10 ** z.max()) + 1]
+        fig, ax = plt.subplots(figsize=(6.6, 4.8))
+        cf = ax.tricontourf(tri, z, levels=np.log10(levels), cmap='inferno_r')
+        cl = ax.tricontour(tri, z, levels=np.log10(levels), colors='k', linewidths=0.4, alpha=0.5)
+        ax.clabel(cl, fmt=lambda v: f'{10 ** v:.0f}', fontsize=8)
+        full = np.array([j in res for j in js])
+        if (~full).any():
+            ax.plot(x[~full], y[~full], 'o', ms=3, mfc='w', mec='0.3', mew=0.7, label=f'{n_real} realisations')
+        ax.plot(x[full], y[full], 'o', ms=2.2, color='0.2', label=f'{n_real + n_more} realisations')
+        b = adopt.get(m) or min(js, key=value.get)
+        ax.plot(b[2], b[1], marker='*', color='c', ms=15, mec='k', mew=0.6, ls='none',
+                label=rf'best fit: $\sigma$ = {b[1]:g}, {extra_label[m]} = {b[2]:g}')
+        pad_x, pad_y = 0.02 * np.ptp(x), 0.02 * np.ptp(y)
+        ax.set(xlabel=extra_label[m], ylabel=r'$\sigma$', xlim=(x.min() - pad_x, x.max() + pad_x),
+               ylim=(y.min() - pad_y, y.max() + pad_y))
+        ax.legend(fontsize=9, loc='lower left', framealpha=0.9)
+        cb = fig.colorbar(cf, ax=ax, label=r'error on $S(r)$')
+        cb.set_ticks(np.log10(levels), labels=[f'{v:g}' for v in levels])
+        fig_file = f'Figures/fit_stage2_contour_{m}_{tag}'
+        fig.savefig(fig_file + '.png', dpi=200, bbox_inches='tight')
+        fig.savefig(fig_file + '.pdf', bbox_inches='tight')
+        print('saved', fig_file + '.png')
