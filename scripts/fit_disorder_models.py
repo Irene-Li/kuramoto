@@ -236,8 +236,12 @@ def gamma_params(s):
 
 
 def simulate(model, sigma, extra, n=n_real, T=T, dt=dt, snapshots=snapshot_times, seed=0,
-             z=None, eta=eta, grad=grad):
+             z=None, eta=eta, grad=grad, sig_d=0.0):
     """Integrate n realisations at once; return the unwrapped phase profiles at the snapshot times and T.
+
+    sig_d adds spatio-temporal frequency noise to a model that has none of its
+    own (e.g. a small noise floor on quenched bonds); for 'freq_noise' the
+    noise is extra.
 
     eta is the asymmetry of the coupling c(x) = sin(x) + eta (1 - cos(x)); the
     boundary phase gradients are -grad at the left end and +grad at the right.
@@ -251,7 +255,7 @@ def simulate(model, sigma, extra, n=n_real, T=T, dt=dt, snapshots=snapshot_times
         k, th = gamma_params(extra)
         bonds = gamma_dist.ppf(ndtr(z_bond), k, scale=th)
         bonds *= epsilon / bonds.mean(axis=1, keepdims=True)
-    sig_d = extra if model == 'freq_noise' else 0.0
+    sig_d = extra if model == 'freq_noise' else sig_d
     redraw = gamma_params(extra) if model == 'bond_redraw' else None
 
     rng = np.random.default_rng([seed, model_ids[model],

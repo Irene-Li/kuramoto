@@ -191,3 +191,30 @@ def errors_brute(phi, eta, sigma, grad, diff=None, N=500):
     return err 
     
 
+
+
+# ---- real-space structure function S(r) = <[theta(x+r) - theta(x)]^2>_x ----
+# The separations r (in lattice sites) at which S(r) is evaluated: logarithmically
+# spaced between 1 and 100 sites. The same values are used to fit the disorder
+# models (scripts/fit_disorder_models.py).
+r_values = np.unique(np.round(np.geomspace(1, 100, 24)).astype(int))
+
+
+def structure_function(theta, r=r_values):
+    """S(r) of one phase profile theta (unwrapped, 1D) at the separations r (in sites)."""
+    theta = np.asarray(theta, dtype=float)
+    return np.array([np.mean((theta[k:] - theta[:-k])**2) for k in r])
+
+
+def pooled_structure_function(thetas, r=r_values, n_boot=2000, seed=0):
+    """S(r) of several profiles of different lengths, with all pairs of all profiles pooled.
+
+    Returns S(r) and the standard error of log S(r), from a bootstrap over the profiles.
+    """
+    sums = np.array([[np.sum((th[k:] - th[:-k])**2) for k in r] for th in thetas])
+    counts = np.array([[len(th) - k for k in r] for th in thetas])
+    S = sums.sum(0)/counts.sum(0)
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, len(sums), (n_boot, len(sums)))
+    boot = sums[idx].sum(1)/counts[idx].sum(1)
+    return S, np.std(np.log(boot), axis=0)

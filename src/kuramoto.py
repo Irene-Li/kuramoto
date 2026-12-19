@@ -129,20 +129,33 @@ class KuramotoVFQ(KuramotoVF):
     Each bond (i, i+1) is assigned an independent coupling strength drawn from
     N(epsilon, epsilon_std) at initialisation and held fixed thereafter.
     epsilon_bonds[i] is the coupling for the bond between site i and site i+1.
+
+    With bond_dist='gamma' the couplings are drawn instead from the Gamma
+    distribution with mean epsilon and standard deviation epsilon_std, which
+    is positive for any epsilon_std (the normal distribution gives negative
+    couplings once epsilon_std is comparable to epsilon).
     """
 
-    def __init__(self, epsilon, epsilon_std, gamma, sigma, mean_omega, noise=0.01, BC="PBC", grad=None):
+    def __init__(self, epsilon, epsilon_std, gamma, sigma, mean_omega, noise=0.01, BC="PBC", grad=None,
+                 bond_dist='normal'):
         super().__init__(epsilon, gamma, sigma, mean_omega, noise, BC, grad)
         self.epsilon_std = epsilon_std
+        self.bond_dist = bond_dist
+
+    def _draw_bonds(self, rs, L):
+        if self.bond_dist == 'gamma' and self.epsilon_std > 0:
+            # shape k and scale s with mean k s = epsilon and variance k s^2 = epsilon_std^2
+            return rs.gamma((self.epsilon / self.epsilon_std) ** 2, self.epsilon_std ** 2 / self.epsilon, size=(L,))
+        return self.epsilon_std * rs.normal(size=(L,)) + self.epsilon
 
     def initialise(self, L, T, n_frames, init=None, seed=None):
         super().initialise(L, T, n_frames, init=init, seed=seed)
         if seed is None:
-            self.epsilon_bonds = self.epsilon_std * np.random.normal(size=(L,)) + self.epsilon
+            self.epsilon_bonds = self._draw_bonds(np.random, L)
         else:
             # Use seed+1 to avoid correlation with the omegas drawn in super().initialise
             rs = RandomState(MT19937(SeedSequence(seed + 1)))
-            self.epsilon_bonds = self.epsilon_std * rs.normal(size=(L,)) + self.epsilon
+            self.epsilon_bonds = self._draw_bonds(rs, L)
 
     def _rhs(self, theta, dt):
         d_theta_1 = np.roll(theta, 1) - theta
@@ -176,7 +189,8 @@ class KuramotoVFA(KuramotoVFQ):
     within one step is the same as in the quenched case (KuramotoVFQ with the
     negative couplings set to 0), but uncorrelated from one step to the next.
     The correlation time of the bond disorder is therefore the time step dt.
-    epsilon_std = 0 recovers uniform coupling.
+    epsilon_std = 0 recovers uniform coupling. With bond_dist='gamma' the
+    couplings are re-drawn from the Gamma distribution instead (no clipping).
 
     The bond noise has its own random stream (seed + 2), so for the same global
     seed the temporal frequency noise is the same as in KuramotoVFQ.
@@ -191,7 +205,7 @@ class KuramotoVFA(KuramotoVFQ):
 
     def _rhs(self, theta, dt):
         # Re-draw bond couplings at every step; negative couplings are set to 0
-        self.epsilon_bonds = np.maximum(0, self.epsilon + self.epsilon_std * self._bond_rs.normal(size=(self.L,)))
+        self.epsilon_bonds = np.maximum(0, self._draw_bonds(self._bond_rs, self.L))
         return super()._rhs(theta, dt)
 
 

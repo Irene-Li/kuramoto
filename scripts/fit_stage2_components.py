@@ -7,7 +7,10 @@ of the phase profile (see fit_disorder_models.py). The scan starts from a
 coarse 3 x 3 window of the candidate values below and grows by one row or
 column towards the minimum until the minimum is inside the window (or the
 candidate values run out). With --refine, the grid is then subdivided once
-around each minimum (midpoints to the neighbouring values, 5 x 5 points):
+around each minimum (midpoints to the neighbouring values, 5 x 5 points), and
+neighbours on that finer grid are added until the minimum is not on its edge
+(--fill 1.5: until every point within a factor 1.5 of the minimum has them, since with
+50 realisations points that close cannot be ranked):
 
     'sigma'          quenched frequencies only
     'freq_noise'     + spatio-temporal white noise in frequencies (sigma_d)
@@ -16,7 +19,7 @@ around each minimum (midpoints to the neighbouring values, 5 x 5 points):
 
 Run (from any folder):
       python scripts/fit_stage2_components.py [--T 5e3] [--n 50] [--g 1.3] [--eta -0.44] [--refine]
-          [--models freq_noise,bond_quenched]
+          [--models freq_noise,bond_quenched] [--fill 1.5]
       add --plot to refit and plot from saved data without simulating
 """
 import os
@@ -39,6 +42,7 @@ grad = float(arg('--g', 1.3))
 eta = float(arg('--eta', -0.44))
 plot_only = '--plot' in sys.argv
 refine = '--refine' in sys.argv
+fill = float(arg('--fill', 1.0))       # with --refine: also complete the neighbours of points this close to the best
 only_models = arg('--models', None)      # e.g. --models freq_noise,bond_quenched
 sys.argv = sys.argv[:1]               # fit_disorder_models reads its own options from argv
 import fit_disorder_models as fdm     # noqa: E402  (also moves to the repository root)
@@ -79,7 +83,10 @@ def run_all(data_S, data_err):
         f = np.load(data_file)
         saved = {(str(m), float(s), float(e)): p for m, s, e, p in
                  zip(f['names'], f['sigmas'], f['extras'], f['profiles'])}
-    win = {m: [list(start_sigma), list(w)] for m, (_, _, w) in models.items()}
+    # the one-parameter model is cheap and its error has more than one minimum in sigma (at eta = 0
+    # the window grew away from the lower one): start it from every candidate sigma
+    win = {m: [[0, len(sigmas) - 1] if m == 'sigma' else list(start_sigma), list(w)]
+           for m, (_, _, w) in models.items()}
 
     def window(m):
         (s0, s1), (e0, e1) = win[m]
@@ -131,6 +138,27 @@ def run_all(data_S, data_err):
                 fine += [(m, a, b) for a in around(sigmas, sg) for b in around(models[m][1], ex)]
             simulate([j for j in fine if j not in saved], 'refinement')
             js += [j for j in fine if j not in js]
+
+            # the minimum of the refined grid can lie on its edge: add its neighbours on the fine
+            # grid (the candidate values and their midpoints) until the minimum has them all
+            def nearby(values, v):
+                lat = sorted(set(values) | {round((a + b) / 2, 4) for a, b in zip(values[:-1], values[1:])})
+                i = min(range(len(lat)), key=lambda k: abs(lat[k] - v))
+                return lat[max(i - 1, 0):i + 2]
+
+            for rnd in range(10):
+                more = []
+                for m in models:
+                    jm = [j for j in js if j[0] == m]
+                    e = [score(saved[j], data_S, data_err) for j in jm]
+                    for (_, sg, ex), ej in zip(jm, e):
+                        if ej <= fill * min(e) and np.isfinite(ej):       # fill = 1: the minimum only
+                            more += [(m, a, b) for a in nearby(sigmas, sg) for b in nearby(models[m][1], ex)]
+                more = [j for j in dict.fromkeys(more) if j not in js]
+                if not more:
+                    break
+                simulate([j for j in more if j not in saved], f're-centring {rnd}')
+                js += more
     return js, np.array([saved[j] for j in js])
 
 
